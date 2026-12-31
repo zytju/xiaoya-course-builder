@@ -1,0 +1,4 @@
+interface:
+  display_name: "小雅智慧课程建设"
+  short_description: "按教学大纲设计样章、组织课程资源，核验小雅任务和星光助教"
+  default_prompt: "用 $xiaoya-course-builder 根据本课大纲和现有资料设计一个可试教的样章，给出配套任务和验收记录。"
