@@ -113,7 +113,7 @@ class SlidesTest(unittest.TestCase):
         self.deck = self.dir / "投影.pptx"
         (self.dir / "互动 2.html").touch()
 
-    def build(self, href="./互动%202.html", embedded=False):
+    def build(self, href="./互动%202.html", embedded=False, note="private-note"):
         with ZipFile(self.deck, "w") as z:
             z.writestr("ppt/presentation.xml",
                        '<p xmlns:r="urn:r"><sldIdLst><sldId r:id="a"/><sldId r:id="b"/></sldIdLst></p>')
@@ -128,7 +128,7 @@ class SlidesTest(unittest.TestCase):
                        '<i Id="g" Type="r/image" Target="../media/sample.gif"/>'
                        f'<i Id="x" Type="r/hyperlink" TargetMode="External" Target="{href}"/></r>')
             z.writestr("ppt/media/sample.gif", b"GIF89a")
-            z.writestr("ppt/notesSlides/notesSlide3.xml", '<n><sp><t>private-note</t></sp></n>')
+            z.writestr("ppt/notesSlides/notesSlide3.xml", f'<n><sp><t>{note}</t></sp></n>')
             z.writestr("ppt/slides/_rels/slide1.xml.rels",
                        '<r><i Id="n" Type="r/notesSlide" Target="../notesSlides/notesSlide2.xml"/></r>')
             z.writestr("ppt/notesSlides/notesSlide2.xml", '<n><sp><ph type="sldNum"/><t>2</t></sp></n>')
@@ -150,6 +150,14 @@ class SlidesTest(unittest.TestCase):
         result = inspect(self.deck, "screen")
         self.assertIn("投屏版存在备注正文", result["错误"])
         self.assertTrue(any("嵌入" in x for x in result["待核"]))
+
+    def test_backup_is_not_hidden_and_notes_can_drift(self):
+        self.build(note="Notes第 9 页 备用页 第 2 页不放映")
+        report = inspect(self.deck, "teacher")
+        self.assertEqual(report["备注标为备用页"], [1])
+        self.assertEqual(report["隐藏页"], [2])
+        self.assertEqual(report["含跳页提示"], [1])
+        self.assertTrue(any("标为第 9 页" in x for x in report["待核"]))
 
     def test_missing_target(self):
         self.build("missing.html")
