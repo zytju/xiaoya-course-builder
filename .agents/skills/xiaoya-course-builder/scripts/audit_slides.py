@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import posixpath
+import re
 import sys
 from urllib.parse import urlsplit, unquote
 from xml.etree import ElementTree as ET
@@ -36,13 +37,13 @@ def member(part, ref):
 
 def note_text(z, part):
     # Ignore text in slide number, header, footer and date placeholders.
+    blocks = []
     for shape in xml(z, part).findall(".//{*}sp"):
         hint = shape.find(".//{*}ph")
         if hint is not None and hint.get("type") in {"sldNum", "hdr", "ftr", "dt", "sldImg"}:
             continue
-        if any((s.text or "").strip() for s in shape.findall(".//{*}t")):
-            return True
-    return False
+        blocks.extend(s.text or "" for s in shape.findall(".//{*}t"))
+    return "".join(blocks).strip()
 
 
 def link_type(ref, folder, root):
@@ -64,6 +65,7 @@ def inspect(pptx, role, root=None, pdf=None):
     if scope not in source.parents:
         raise ValueError("课件必须位于指定范围内")
     errors, todo, links, hidden, notes, gifs, order, timed = [], [], [], [], [], [], [], []
+    backups, skip, labelled = [], [], []
     with ZipFile(source) as z:
         if len(z.namelist()) != len(set(z.namelist())):
             raise ValueError("课件包有重名部件")
@@ -102,8 +104,18 @@ def inspect(pptx, role, root=None, pdf=None):
                 path = member(part, target)
                 if path not in z.NameToInfo:
                     errors.append(f"第 {i} 页缺少内部目标 {kind}")
-                elif kind == "notesSlide" and note_text(z, path):
-                    notes.append(i)
+                elif kind == "notesSlide":
+                    body = note_text(z, path)
+                    if body:
+                        notes.append(i)
+                    if role == "teacher":
+                        if "备用页" in body[:96]:
+                            backups.append(i)
+                        if re.search(r"不放映|跳过第\s*\d+\s*页", body):
+                            skip.append(i)
+                        title = re.match(r"^(?:Notes)?\s*第\s*(\d+)\s*页", body)
+                        if title:
+                            labelled.append((i, int(title[1])))
                 elif kind == "image" and path.lower().endswith(".gif") and key in used:
                     gifs.append(i)
             if role == "teacher" and i not in notes:
@@ -112,6 +124,11 @@ def inspect(pptx, role, root=None, pdf=None):
             errors.append("放映页序为空或有重复部件")
         if hidden:
             todo.append("确认隐藏页是否应放映、导出或删除")
+        if skip:
+            todo.append("备注中有跳页建议，按实际放映顺序人工核对，并确认中间知识没有遗漏")
+        for i, label in labelled:
+            if i != label:
+                todo.append(f"放映第 {i} 页的备注标题标为第 {label} 页，请检查插页后的对应关系")
         if role == "screen":
             if notes:
                 errors.append("投屏版存在备注正文")
@@ -142,6 +159,7 @@ def inspect(pptx, role, root=None, pdf=None):
             if pages != len(order) - len(hidden):
                 errors.append("PDF 页数与可见放映页数不一致，请按设计核对")
     return {"角色": role, "总页数": len(order), "页序": order, "隐藏页": hidden, "含备注页": notes,
+            "备注标为备用页": backups, "含跳页提示": skip, "已识别备注页码数": len(labelled),
             "GIF引用页": gifs, "含计时树页": timed, "外部关系": links, "PDF页数": pages,
             "错误": errors, "待核": todo,
             "局限": "仅做文件检查。链接能否打开、GIF 是否运动、正文是否泄题、平台是否更新需实测。"}
