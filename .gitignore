@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv/
+.env*
+course.json
+*.csv
+*.xlsx
+*.xls
+*.pdf
+*.ppt*
+*.doc*
+*.zip
+*.html
+*.log
+/private/
+/courses/
